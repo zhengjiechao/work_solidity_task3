@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: SEE LICENSE IN LICENSE
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
 import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
@@ -40,7 +40,7 @@ contract NftAuction is Initializable, UUPSUpgradeable {
     // 管理员地址
     address admin;
     // 预言机喂价的实例map
-    mapping(address => AggregatorV3Interface) priceFeeds;
+    mapping(address => AggregatorV3Interface) public priceFeeds;
 
     // 合约升级需将constructor函数替换成initialize函数
     function initialize() public initializer {
@@ -83,7 +83,7 @@ contract NftAuction is Initializable, UUPSUpgradeable {
         uint256 _auctionId,
         uint256 amount,
         address _tokenAddress
-    ) external payable {
+    ) public payable {
         Auction storage auction = auctions[_auctionId];
         // 校验拍卖品的拍卖时间是否结束
         require(!auction.ended, "The acution is ended");
@@ -94,7 +94,7 @@ contract NftAuction is Initializable, UUPSUpgradeable {
         );
 
         uint256 payValue;
-        if (_tokenAddress != address(0)) {
+        if (_tokenAddress == address(0)) {
             // 使用ETH出价
             payValue =
                 msg.value *
@@ -108,7 +108,7 @@ contract NftAuction is Initializable, UUPSUpgradeable {
         // 换算历史最高价
         uint256 highestValue = auction.highestBid *
             uint256(getChainlinkDataFeedLatestAnswer(auction.tokenAddress));
-        // 换算起始价
+        // 换算起始价，默认起始价为ETH的数量
         uint256 startValue = auction.startPrice *
             uint256(getChainlinkDataFeedLatestAnswer(address(0)));
         // 验证价格
@@ -126,9 +126,9 @@ contract NftAuction is Initializable, UUPSUpgradeable {
             );
         }
 
-        // 将上一笔出价退还
+        // 将上一笔出价退还,给零地址转账，找错误（function returned an unexpected amount of data）找了好久
         if (auction.highestBid != 0) {
-            if (_tokenAddress != address(0)) {
+            if (auction.tokenAddress != address(0)) {
                 IERC20(auction.tokenAddress).transfer(
                     auction.highestBidder,
                     auction.highestBid
@@ -149,14 +149,14 @@ contract NftAuction is Initializable, UUPSUpgradeable {
     }
 
     // 设置预言机喂价地址,建立映射
-    function setPriceFeed(address _tokenAddress, address _priceFeed) external {
+    function setPriceFeed(address _tokenAddress, address _priceFeed) public {
         priceFeeds[_tokenAddress] = AggregatorV3Interface(_priceFeed);
     }
 
     // 获取指定token的价格
     function getChainlinkDataFeedLatestAnswer(
         address _tokenAddress
-    ) public view returns (int) {
+    ) public view returns (int256) {
         AggregatorV3Interface priceFeed = priceFeeds[_tokenAddress];
         // prettier-ignore
         (
@@ -174,7 +174,7 @@ contract NftAuction is Initializable, UUPSUpgradeable {
         Auction storage auction = auctions[_auctionId];
         // 校验拍卖
         require(
-            auction.startTime + auction.duration > block.timestamp,
+            auction.startTime + auction.duration < block.timestamp,
             "Auction can not end"
         );
         // 校验拍卖是否已经结束
@@ -199,6 +199,8 @@ contract NftAuction is Initializable, UUPSUpgradeable {
         // 设置结束标识
         auction.ended = true;
     }
+
+    receive() external payable {}
 
     // 合约升级额外验证逻辑
     function _authorizeUpgrade(
